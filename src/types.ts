@@ -25,8 +25,11 @@ export type RunState = {
   widgets: Record<string, string[]>
   dialog: Dialog | null
   questionError?: string
-  deliveryError?: string
+  reportError?: string
 }
+
+export type Report = { id: string; text: string }
+export type OwnedRun = RunState & { ownerDirectory: string }
 
 export function pipelineName(args: string) {
   const name = args.trim().replace(/^--debug(?:\s+|$)/, '').split(/\s/)[0]

@@ -9,7 +9,15 @@ export default Plugin.define({
     let emit = (_sessionID: string) => {}
     const manager = new Manager(ctx, sessionID => emit(sessionID))
     const registration = await ctx.rpc.register(Pipeliner, {
-      list: async input => ({ runs: manager.list((input as { sessionID: string }).sessionID) }),
+      list: async input => {
+        const { sessionID } = input as { sessionID: string }
+        await manager.recover()
+        return { runs: manager.list(sessionID), reports: manager.reports(sessionID), owners: await manager.owners(sessionID) }
+      },
+      dismiss: async input => {
+        const { sessionID, reportID } = input as { sessionID: string; reportID: string }
+        return { accepted: await manager.dismiss(sessionID, reportID) }
+      },
       stop: async input => {
         const { sessionID, runID } = input as { sessionID: string; runID: string }
         return { accepted: manager.get(sessionID, runID)?.stop() ?? false }

@@ -10,6 +10,7 @@ export const Pipeliner = Rpc.define({
   id: 'pi-pipeliner',
   methods: {
     list: { input: input({ sessionID: session }), output: result },
+    dismiss: { input: input({ sessionID: session, reportID: session }), output: result },
     stop: { input: input({ sessionID: session, runID: session }), output: result },
     answer: {
       input: input({

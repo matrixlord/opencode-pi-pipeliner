@@ -1,12 +1,15 @@
 import plugin from '@opencode/plugin'
 import ui from '@opencode/ui'
-import type { RunState } from '../src/types'
+import type { OwnedRun, Report, RunState } from '../src/types'
+
+type Snapshot = { runs: RunState[]; reports: Report[]; owners?: string[] }
 
 export default plugin.defineWindow(ctx => {
   const Server = ctx.GetService('Server')
   const Sessions = ctx.GetService('Sessions')
   const changed = ctx.CreateSignal()
-  let runs: RunState[] = []
+  let runs: OwnedRun[] = []
+  let reports: Report[] = []
   let issue = ''
   let activeKey = ''
   let refreshing = false
@@ -26,7 +29,7 @@ export default plugin.defineWindow(ctx => {
   async function refresh() {
     requested = true
     const key = target()?.key ?? ''
-    if (activeKey !== key) { runs = []; issue = ''; activeKey = key; changed.Fire() }
+    if (activeKey !== key) { runs = []; reports = []; issue = ''; activeKey = key; changed.Fire() }
     if (refreshing) return
     refreshing = true
     try {
@@ -40,15 +43,26 @@ export default plugin.defineWindow(ctx => {
   async function refreshOnce() {
     const current = target()
     if (!current) return
-    const response = await Server.RpcAsync<{ output: { runs: RunState[] } }>('pi-pipeliner', 'list', { sessionID: current.sessionID }, current.options)
+    const response = await Server.RpcAsync<{ output: Snapshot }>('pi-pipeliner', 'list', { sessionID: current.sessionID }, current.options)
     if (target()?.key !== current.key) return
     if (response.ok && response.json) {
-      runs = response.json.output.runs
-      issue = ''
+      const directories = [...new Set([current.options.directory, ...(response.json.output.owners ?? [])])]
+      const snapshots = await Promise.all(directories.map(async directory => ({
+        directory,
+        response: directory === current.options.directory ? response
+          : await Server.RpcAsync<{ output: Snapshot }>('pi-pipeliner', 'list', { sessionID: current.sessionID }, { ...current.options, directory }),
+      })))
+      if (target()?.key !== current.key) return
+      runs = snapshots.flatMap(({ directory, response }) => response.ok && response.json
+        ? response.json.output.runs.map(run => ({ ...run, ownerDirectory: directory })) : [])
+      reports = [...new Map(snapshots.flatMap(({ response }) => response.ok && response.json
+        ? (response.json.output.reports ?? []).map(report => [report.id, report] as const) : [])).values()]
+      issue = snapshots.filter(({ response }) => !response.ok)
+        .map(({ directory, response }) => directory + ': ' + (response.error ?? 'Cannot reach Pi Pipeliner')).join('\n')
       const drafts = editors.get(current.key) ?? new Map<string, Editor>()
       editors.set(current.key, drafts)
       const pending = new Set(runs.filter(run => run.dialog?.method === 'editor').map(editorKey))
-      for (const id of drafts.keys()) if (!pending.has(id)) drafts.delete(id)
+      if (!issue) for (const id of drafts.keys()) if (!pending.has(id)) drafts.delete(id)
       for (const run of runs) {
         if (run.dialog?.method !== 'editor' || drafts.has(editorKey(run))) continue
         const editor = ctx.CreateEditor()
@@ -59,12 +73,12 @@ export default plugin.defineWindow(ctx => {
     changed.Fire()
   }
 
-  async function act(run: RunState, method: string, extra: object = {}) {
+  async function act(item: { id: string; ownerDirectory?: string }, method: string, extra: object = {}) {
     const current = target()
     if (!current) return
     const response = await Server.RpcAsync('pi-pipeliner', method, {
-      sessionID: current.sessionID, runID: run.id, ...extra,
-    }, current.options)
+      sessionID: current.sessionID, [method === 'dismiss' ? 'reportID' : 'runID']: item.id, ...extra,
+    }, { ...current.options, directory: item.ownerDirectory ?? current.options.directory })
     if (target()?.key !== current.key) return
     if (!response.ok) { issue = response.error ?? 'Pipeline action failed'; changed.Fire() }
     else await refresh()
@@ -79,7 +93,7 @@ export default plugin.defineWindow(ctx => {
     await refresh()
     while (!task.signal.aborted) {
       await task.wait(1)
-      if (runs.length || issue) await refresh()
+      if (runs.length || reports.length || issue) await refresh()
     }
   })
 
@@ -90,8 +104,8 @@ export default plugin.defineWindow(ctx => {
       const drafts = editors.get(activeKey)
       const version = `${activeKey}:${changed.Version()}:${[...(drafts?.values() ?? [])].map(e => e.Version()).join(':')}`
       return view.Memo('runs', version, () => {
-        if (!runs.length && !issue) return null
-        return ui.col({ w: 'full', gap: 8, pad: 10 }, [
+        if (!runs.length && !reports.length && !issue) return null
+        return ui.col({ w: 'full', gap: 8, pad: 10, maxH: 320, scrollY: true }, [
           ...(issue ? [ui.text(issue, { color: 'status-danger' })] : []),
           ...runs.map(run => {
             const seconds = Math.max(0, Math.floor(((run.ended ?? Date.now()) - run.started) / 1000))
@@ -101,7 +115,7 @@ export default plugin.defineWindow(ctx => {
               ...[...run.messages, run.info, ...Object.values(run.widgets).map(lines => lines.join('\n'))]
                 .filter(Boolean).map(text => ui.text(text, { selectable: true })),
               ...(run.questionError ? [ui.text(run.questionError, { color: 'status-danger' })] : []),
-              ...(run.deliveryError ? [ui.text(run.deliveryError, { color: 'status-danger' })] : []),
+              ...(run.reportError ? [ui.text(run.reportError, { color: 'status-danger' })] : []),
               ...(editor && run.dialog ? [
                 ui.text(run.dialog.title),
                 ui.field({ editor, multiline: true, minH: 90, w: 'full' }),
@@ -111,9 +125,13 @@ export default plugin.defineWindow(ctx => {
                 ]),
               ] : []),
               ...(!run.ended ? [ui.button({ text: 'Stop', onPress: view.Handler(() => act(run, 'stop')) })] : []),
-              ...(run.ended && run.deliveryError ? [ui.button({ text: 'Retry report', onPress: view.Handler(() => act(run, 'retry')) })] : []),
+              ...(run.ended && run.reportError ? [ui.button({ text: 'Retry saving report', onPress: view.Handler(() => act(run, 'retry')) })] : []),
             ])
           }),
+          ...reports.map(report => ui.col({ key: report.id, w: 'full', gap: 6 }, [
+            ui.text(report.text, { selectable: true }),
+            ui.button({ text: 'Dismiss report', onPress: view.Handler(() => act(report, 'dismiss')) }),
+          ])),
         ])
       })
     },
