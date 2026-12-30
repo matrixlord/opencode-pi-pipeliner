@@ -112,6 +112,7 @@ export default plugin.defineWindow(ctx => {
             const editor = run.dialog ? drafts?.get(editorKey(run)) : undefined
             return ui.col({ key: run.id, w: 'full', gap: 6 }, [
               ui.text(`${run.name} · ${run.status} · ${Math.floor(seconds / 60)}m ${seconds % 60}s`, { weight: 'semibold' }),
+              ui.text('/pipe ' + run.args, { selectable: true }),
               ...[...run.messages, run.info, ...Object.values(run.widgets).map(lines => lines.join('\n'))]
                 .filter(Boolean).map(text => ui.text(text, { selectable: true })),
               ...(run.questionError ? [ui.text(run.questionError, { color: 'status-danger' })] : []),

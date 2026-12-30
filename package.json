@@ -1,6 +1,6 @@
 {
   "name": "opencode-pi-pipeliner",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "description": "Run pi Pipeliner workflows from OpenCode",
   "type": "module",
   "license": "MIT",

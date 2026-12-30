@@ -19,6 +19,7 @@ function load(path: string, modules: Record<string, unknown>, globals: Record<st
 const settle = () => new Promise(resolve => setImmediate(resolve))
 const state = (id: string) => ({
   id, name: id, status: 'Running', started: Date.now(), ended: null, messages: [], info: '', widgets: {},
+  args: '--debug ' + id + '  example Ω\nsecond line',
   dialog: { id: 'editor', method: 'editor', title: 'Edit', prefill: '  original\n' },
 })
 
@@ -73,12 +74,15 @@ test('desktop drafts survive conversation switches and stay isolated by run', as
   assert.equal(editors.length, 2)
   const tree = render({ Memo: (_key: string, _version: string, fn: () => unknown) => fn(), Handler: (fn: unknown) => fn }, { sessionId: 'A' })
   const buttons: any[] = []
+  const texts: string[] = []
   function visit(value: any) {
     if (!value || typeof value !== 'object') return
     if (value.type === 'button') buttons.push(value.args[0])
+    if (value.type === 'text') texts.push(value.args[0])
     for (const child of Object.values(value)) visit(child)
   }
   visit(tree)
+  for (const run of runs.A!) assert.ok(texts.includes('/pipe ' + run.args), 'The complete command must remain visible')
   const submit = buttons.filter(button => button.text === 'Submit')
   await submit[0].onPress()
   await submit[1].onPress()
@@ -98,6 +102,7 @@ test('desktop drafts survive conversation switches and stay isolated by run', as
 
 test('terminal editor submits in modal mode and preserves whitespace', async () => {
   const layers: any[] = []
+  const rows: Array<(run: any) => any> = []
   const replies: any[] = []
   const locations: string[] = []
   let slot: any
@@ -122,7 +127,7 @@ test('terminal editor submits in modal mode and preserves whitespace', async () 
     'solid-js': {
       createSignal: (initial: any) => { let value = initial; return [() => value, (next: any) => { value = next }] },
       createEffect: (fn: () => void) => fn(), onCleanup() {},
-      For: () => null, Show: () => null,
+      For: (props: any) => { rows.push(props.children); return null }, Show: () => null,
     },
     './rpc.ts': { Pipeliner: {} }, './types.ts': { elapsed: () => '' },
   }, { h, setInterval: () => 0, clearInterval() {} }).setup
@@ -153,6 +158,9 @@ test('terminal editor submits in modal mode and preserves whitespace', async () 
   })
   slot.render({ sessionID: 'A' })
   await settle()
+  const row = rows[0]!({ ...state('one'), ownerDirectory: '/project' })
+  assert.ok(row.children.some((node: any) => node?.type === 'text' && node.children[0] === '/pipe ' + state('one').args),
+    'The complete command must remain visible')
   await layers.find(layer => layer.commands[0].id === 'pi-pipeliner.manage').commands[0].run()
   assert.ok(node)
   textarea.plainText = '  edited\ntext\n'

@@ -20,7 +20,7 @@ Accept OpenCode Desktop's plugin confirmation to enable its progress panel.
 /pipe [--debug] <pipeline-name> [your text]
 ```
 
-Run it in the project folder that holds your `.pi/pipelines/`. The pipeline runs in the background, so you can keep talking to OpenCode. When it ends, its raw report stays above the prompt until you dismiss it. In a terminal, **Manage pipelines** also lets you view or dismiss reports.
+Run it in the project folder that holds your `.pi/pipelines/`. The full command appears above the prompt while the pipeline runs in the background, so you can keep talking to OpenCode. When it ends, the command and raw report stay there until you dismiss them. In a terminal, **Manage pipelines** also lets you view or dismiss reports.
 
 If pi does not trust the project, OpenCode shows its folder and asks. **Trust and run** lets pi load project settings, install packages and run project code for this run only. **Cancel** does not run the pipeline. To save your choice, open pi in that folder and run `/trust`.
 

@@ -175,6 +175,7 @@ export default Plugin.define({
         <Show when={issue()}><text>{issue()}</text></Show>
         <For each={runs()}>{run => <box flexDirection="column" paddingBottom={1}>
           <text>{run.name} · {run.status} · {elapsed(run.started, run.ended)}</text>
+          <text>{'/pipe ' + run.args}</text>
           <Show when={run.messages.length}><text>{run.messages.join('\n\n')}</text></Show>
           <Show when={run.info}><text>{run.info}</text></Show>
           <For each={Object.values(run.widgets)}>{lines => <text>{lines.join('\n')}</text>}</For>
