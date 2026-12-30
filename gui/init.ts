@@ -100,6 +100,7 @@ export default plugin.defineWindow(ctx => {
               ui.text(`${run.name} · ${run.status} · ${Math.floor(seconds / 60)}m ${seconds % 60}s`, { weight: 'semibold' }),
               ...[...run.messages, run.info, ...Object.values(run.widgets).map(lines => lines.join('\n'))]
                 .filter(Boolean).map(text => ui.text(text, { selectable: true })),
+              ...(run.questionError ? [ui.text(run.questionError, { color: 'status-danger' })] : []),
               ...(run.deliveryError ? [ui.text(run.deliveryError, { color: 'status-danger' })] : []),
               ...(editor && run.dialog ? [
                 ui.text(run.dialog.title),

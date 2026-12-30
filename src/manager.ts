@@ -3,16 +3,25 @@ import { Run } from './run.ts'
 import { reportText, type RunState } from './types.ts'
 
 type Context = Plugin.Context
-type Entry = { sessionID: string; run: Run; form?: { id: string; question: string }; task: Promise<void> }
+type Entry = {
+  sessionID: string
+  run: Run
+  form?: { id: string; question: string }
+  questionTask?: Promise<void>
+  reported?: boolean
+  task: Promise<void>
+}
 type Pending = { sessionID: string; id: string; text: string }
 const prefix = 'report/'
 
 export class Manager {
   private entries = new Map<string, Entry>()
   private closed = false
-  private polling = false
+  private polling?: Promise<void>
   private timer: ReturnType<typeof setInterval>
   private lastCheckpoint = 0
+  private lastRecovery = 0
+  private dirty = new Set<string>()
   private delivery = new Map<string, Promise<void>>()
   private ctx: Context
   private notify: (sessionID: string) => void
@@ -24,6 +33,7 @@ export class Manager {
   }
 
   async recover() {
+    this.lastRecovery = Date.now()
     let after: string | undefined
     do {
       const page = await this.ctx.storage.scan({ prefix, after, limit: 100 })
@@ -42,8 +52,10 @@ export class Manager {
     const run = new Run(args, session.location.directory, () => this.notify(sessionID))
     const entry: Entry = { sessionID, run, task: Promise.resolve() }
     this.entries.set(run.state.id, entry)
+    this.dirty.add(sessionID)
     entry.task = run.done.then(async state => {
-      await this.cancelForm(entry)
+      this.dirty.add(sessionID)
+      await this.syncQuestion(entry)
       const text = reportText(state)
       if (text) {
         const pending = { sessionID, id: 'msg_pipe_' + state.id.replaceAll('-', ''), text: `Report of /pipe ${state.args}:\n${text}` }
@@ -57,8 +69,8 @@ export class Manager {
           return
         }
       }
-      this.entries.delete(state.id)
-      this.notify(sessionID)
+      entry.reported = true
+      this.release(entry)
     }).catch(error => {
       run.state.deliveryError = String(error)
       this.notify(sessionID)
@@ -85,8 +97,6 @@ export class Manager {
     }
     await this.ctx.storage.set(prefix + pending.id, pending)
     await this.deliver(pending)
-    this.entries.delete(runID)
-    this.notify(sessionID)
     return true
   }
 
@@ -94,10 +104,17 @@ export class Manager {
     const existing = this.delivery.get(pending.id)
     if (existing) return existing
     const task = (async () => {
-      await this.ctx.session.synthetic({
+      await this.ctx.session.prompt({
         sessionID: pending.sessionID, id: pending.id, text: pending.text, delivery: 'queue',
       })
       await this.ctx.storage.remove(prefix + pending.id)
+      const entry = [...this.entries.values()].find(entry =>
+        entry.sessionID === pending.sessionID && 'msg_pipe_' + entry.run.state.id.replaceAll('-', '') === pending.id)
+      if (entry) {
+        entry.reported = true
+        delete entry.run.state.deliveryError
+        this.release(entry)
+      }
     })()
     this.delivery.set(pending.id, task)
     void task.finally(() => this.delivery.delete(pending.id)).catch(() => {})
@@ -106,10 +123,38 @@ export class Manager {
 
   private async cancelForm(entry: Entry) {
     const form = entry.form
-    entry.form = undefined
-    if (form) await this.ctx.session.form.cancel({
+    if (!form) return
+    await this.ctx.session.form.cancel({
       sessionID: entry.sessionID, formID: form.id, message: 'Pipeline question ended.',
-    }).catch(() => {})
+    }).catch(error => {
+      if (typeof error !== 'object' || error === null || !('id' in error) || error.id !== form.id
+        || !('_tag' in error) || !['FormAlreadySettledError', 'FormNotFoundError'].includes(String(error._tag))) throw error
+    })
+    if (entry.form === form) entry.form = undefined
+  }
+
+  private release(entry: Entry) {
+    if (!entry.run.state.ended || !entry.reported || entry.form || entry.questionTask) return
+    this.entries.delete(entry.run.state.id)
+    this.notify(entry.sessionID)
+  }
+
+  private syncQuestion(entry: Entry) {
+    if (entry.questionTask) return entry.questionTask
+    const task = this.questions(entry).then(() => {
+      if (entry.run.state.questionError) {
+        delete entry.run.state.questionError
+        this.notify(entry.sessionID)
+      }
+    }).catch(error => {
+      entry.run.state.questionError = 'Question failed: ' + String(error)
+      this.notify(entry.sessionID)
+    }).finally(() => {
+      entry.questionTask = undefined
+      this.release(entry)
+    })
+    entry.questionTask = task
+    return task
   }
 
   private async questions(entry: Entry) {
@@ -157,19 +202,29 @@ export class Manager {
     else run.answer({ id: key, value: String(detail.state.answer.value ?? '') })
   }
 
-  private async tick() {
-    if (this.polling || this.closed) return
-    this.polling = true
-    try {
-      await Promise.all([...this.entries.values()].map(entry => this.questions(entry).catch(error => {
-        entry.run.state.deliveryError = 'Question failed: ' + String(error)
-        this.notify(entry.sessionID)
-      })))
-      if (Date.now() - this.lastCheckpoint < 30000) return
+  private tick() {
+    if (this.polling) return this.polling
+    if (this.closed) return Promise.resolve()
+    const task = (async () => {
+      await Promise.all([...this.entries.values()].map(entry => this.syncQuestion(entry)))
+      await this.checkpoint()
+      if (Date.now() - this.lastRecovery >= 30000) await this.recover()
+    })()
+    this.polling = task
+    void task.finally(() => { this.polling = undefined }).catch(() => {})
+    return task
+  }
+
+  private async checkpoint() {
+    const sessions = new Set(this.dirty)
+    this.dirty.clear()
+    if (Date.now() - this.lastCheckpoint >= 30000) {
       this.lastCheckpoint = Date.now()
       // Session metadata updates are durable activity, keeping idle Locations alive during pi work.
-      const sessions = new Set([...this.entries.values()].filter(e => !e.run.state.ended).map(e => e.sessionID))
-      for (const sessionID of sessions) {
+      for (const entry of this.entries.values()) if (!entry.run.state.ended) sessions.add(entry.sessionID)
+    }
+    for (const sessionID of sessions) {
+      try {
         const session = await this.ctx.session.get({ sessionID })
         const active = this.list(sessionID).filter(s => !s.ended).map(s => ({
           id: s.id, name: s.name, started: s.started, status: s.status,
@@ -178,8 +233,11 @@ export class Manager {
           sessionID,
           metadata: { ...session.metadata, 'pi-pipeliner': { active, updated: Date.now() } },
         })
+      } catch (error) {
+        this.dirty.add(sessionID)
+        console.error(error)
       }
-    } finally { this.polling = false }
+    }
   }
 
   async close() {
@@ -188,6 +246,8 @@ export class Manager {
     const entries = [...this.entries.values()]
     for (const entry of entries) entry.run.stop()
     await Promise.all(entries.map(e => e.task))
-    await Promise.all(entries.map(e => this.cancelForm(e)))
+    await this.polling
+    await Promise.all(entries.map(e => this.syncQuestion(e)))
+    await this.checkpoint()
   }
 }

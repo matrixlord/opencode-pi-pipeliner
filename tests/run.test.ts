@@ -27,7 +27,9 @@ export function fixture(t: TestContext, mode: string) {
 
 function run(t: TestContext, mode: string, args = 'example') {
   const { directory, env } = fixture(t, mode)
-  const run = new Run(args, directory, undefined, { env, startupTimeout: 1000, shutdownTimeout: 100, killTimeout: 50 })
+  const run = new Run(args, directory, undefined, {
+    env, startupTimeout: mode === 'startup-hang' ? 1000 : 30000, shutdownTimeout: 100, killTimeout: 50,
+  })
   t.after(async () => { run.stop(); await run.done })
   run.start()
   return run

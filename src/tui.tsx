@@ -129,6 +129,7 @@ export default Plugin.define({
           <Show when={run.messages.length}><text>{run.messages.join('\n\n')}</text></Show>
           <Show when={run.info}><text>{run.info}</text></Show>
           <For each={Object.values(run.widgets)}>{lines => <text>{lines.join('\n')}</text>}</For>
+          <Show when={run.questionError}><text>{run.questionError}</text></Show>
           <Show when={run.deliveryError}><text>{run.deliveryError}</text></Show>
           <box flexDirection="row" gap={2}>
             <Show when={!run.ended}><text onMouseDown={() => { void stop(run) }}>[Stop]</text></Show>

@@ -24,6 +24,7 @@ export type RunState = {
   info: string
   widgets: Record<string, string[]>
   dialog: Dialog | null
+  questionError?: string
   deliveryError?: string
 }
 
