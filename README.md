@@ -46,10 +46,13 @@ Plugin unload stops active runs. Active progress is held in memory; completed, u
 
 ```sh
 npm ci
+npm run compile
 npm run check
 npm test
 OPENCODE_BIN=/path/to/opencode node --test tests/integration.test.ts
 ```
+
+The compiled headless CLI in `dist/` is committed. Regenerate it with `npm run compile` after changing its source. Git installations require no build scripts.
 
 The integration test uses the supplied OpenCode binary, a fake pi process, and a local model fixture to test command registration, dialogs, report delivery, and the agent's response.
 

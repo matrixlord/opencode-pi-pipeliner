@@ -29,8 +29,8 @@
     "README.md"
   ],
   "scripts": {
-    "build": "tsc -p tsconfig.build.json",
-    "prepare": "npm run build",
+    "compile": "tsc -p tsconfig.build.json",
+    "pretest": "npm run compile",
     "check": "tsc --noEmit && tsc --noEmit -p gui",
     "test": "node --test tests/*.test.ts"
   },
