@@ -1,61 +1,43 @@
 # OpenCode Pi Pipeliner
 
-Run [pi Pipeliner](https://github.com/matrixlord/pipeliner) from OpenCode V2.
+An OpenCode V2 plugin that runs [Pipeliner](https://github.com/matrixlord/pi-pipeliner) pipelines. Pipeliner is the [pi](https://pi.dev) extension that runs multi-step LLM workflows. Type `/pipe` in OpenCode, as you do in pi, and watch the running steps and their time above the prompt.
+
+To write pipelines, see the [Pipeliner documentation](https://github.com/matrixlord/pi-pipeliner#readme).
 
 ## Install
 
-Requires OpenCode 2.7.0, Node.js 22.18+, and `pi` with Pipeliner installed and available on the server's `PATH`.
+Install [pi](https://pi.dev) and [Pipeliner](https://github.com/matrixlord/pi-pipeliner) first. Then, in a shell:
 
-```sh
+```bash
 opencode plugin add github:matrixlord/opencode-pi-pipeliner
 ```
 
 Accept OpenCode Desktop's plugin confirmation to enable its progress panel.
 
-```text
-/pipe pipeline-name optional text
-/pipe --debug pipeline-name optional text
+## Use
+
+```
+/pipe [--debug] <pipeline-name> [your text]
 ```
 
-Each invocation runs `pi --mode rpc` in the session's project directory. It uses pi's installed configuration, credentials, extensions, executors, and pipeline lookup. Multiple runs can execute concurrently.
+Run it in the project folder that holds your `.pi/pipelines/`. The pipeline runs in the background, so you can keep talking to OpenCode. When it ends you see Pipeliner's report, and the OpenCode agent reads it and answers.
 
-Progress, widgets, warnings, elapsed time, and Stop appear above the prompt. Select, confirmation, and input questions use OpenCode forms. Multiline questions use the panel's Answer control. In the terminal, the command palette also provides **Manage pipelines**.
+If pi does not trust the project, OpenCode shows its folder and asks. **Trust and run** lets pi load project settings, install packages and run project code for this run only. **Cancel** does not run the pipeline. To save your choice, open pi in that folder and run `/trust`.
 
-Completed reports enter the originating conversation and wake its agent. Failed delivery remains available through **Retry report**; persisted reports are retried when the plugin loads.
+Press the Stop button above the prompt to cancel the pipeline. In a terminal, choose **Manage pipelines** from the command palette, select the pipeline, then **Stop**. Do not update the plugin during a pipeline: that cancels it.
 
-If Pipeliner refuses an untrusted project, a form offers one-run approval. Approval retries with `pi --approve`; it does not save a trust decision.
+`npx --yes --package=github:matrixlord/opencode-pi-pipeliner opencode-pipe <pipeline-name>` waits for the pipeline and prints the report. It cannot ask, so the project must already be trusted in pi.
 
-## Headless
+## How it works
 
-```sh
-npx --yes --package=github:matrixlord/opencode-pi-pipeliner opencode-pipe pipeline-name optional text
-```
+`/pipe` starts your own `pi` in its [RPC mode](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/rpc.md), with your settings, extensions and models, and sends it the same `/pipe` command. The plugin shows what pi sends and, at the end, Pipeliner's report, which also becomes part of the OpenCode conversation.
 
-The headless runner waits, prints the report, and exits nonzero on failure or cancellation. Questions are canceled; projects needing trust must be trusted through pi first. This command does not create an OpenCode conversation.
-
-## Update or remove
-
-```sh
-opencode plugin update github:matrixlord/opencode-pi-pipeliner
-opencode plugin remove github:matrixlord/opencode-pi-pipeliner
-```
-
-Plugin unload stops active runs. Active progress is held in memory; completed, undelivered reports are persisted. While running, the plugin checkpoints session metadata every 30 seconds to refresh OpenCode's default idle-location timer.
+The plugin shows warnings and errors from pi, including errors about missing step types. It also reports if pi fails to start, Pipeliner is missing or pi stops before the pipeline ends.
 
 ## Development
 
-```sh
+```bash
 npm ci
-npm run compile
 npm run check
 npm test
-OPENCODE_BIN=/path/to/opencode node --test tests/integration.test.ts
 ```
-
-The compiled headless CLI in `dist/` is committed. Regenerate it with `npm run compile` after changing its source. Git installations require no build scripts.
-
-The integration test uses the supplied OpenCode binary, a fake pi process, and a local model fixture to test command registration, dialogs, report delivery, and the agent's response.
-
-Desktop rendering, interactive terminal rendering, and Windows process termination require platform testing.
-
-MIT licensed.
