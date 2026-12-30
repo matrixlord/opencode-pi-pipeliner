@@ -1,0 +1,7 @@
+id = "pi-pipeliner"
+name = "Pi Pipeliner"
+version = "0.1.0"
+contract = "1.22"
+entry = "init.ts"
+description = "Run Pipeliner workflows and watch their progress above the prompt"
+capabilities = ["server-rpc"]
